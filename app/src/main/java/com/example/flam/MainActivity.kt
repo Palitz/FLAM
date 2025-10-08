@@ -21,6 +21,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var viewBinding: ActivityMainBinding
     private lateinit var cameraExecutor: ExecutorService
 
+    // CORRECT: Declare the native function as a member of the MainActivity class
+    external fun processFrame(buffer: java.nio.ByteBuffer, width: Int, height: Int)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         viewBinding = ActivityMainBinding.inflate(layoutInflater)
@@ -31,7 +34,8 @@ class MainActivity : AppCompatActivity() {
             startCamera()
         } else {
             ActivityCompat.requestPermissions(
-                this, REQUIRED_PERMISSIONS, REQUEST_CODE_PERMISSIONS)
+                this, REQUIRED_PERMISSIONS, REQUEST_CODE_PERMISSIONS
+            )
         }
 
         cameraExecutor = Executors.newSingleThreadExecutor()
@@ -42,7 +46,7 @@ class MainActivity : AppCompatActivity() {
 
         cameraProviderFuture.addListener({
             // Used to bind the lifecycle of cameras to the lifecycle owner
-            val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
+            val cameraProvider: ProcessCamera-Provider = cameraProviderFuture.get()
 
             // Preview
             val preview = Preview.Builder()
@@ -51,17 +55,27 @@ class MainActivity : AppCompatActivity() {
                     it.setSurfaceProvider(viewBinding.viewFinder.surfaceProvider)
                 }
 
-            // ImageAnalysis Use Case
+            // ImageAnalysis Use Case - THIS BLOCK IS UPDATED
             val imageAnalyzer = ImageAnalysis.Builder()
+                // Set the output image format to one that is easy to work with in C++
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
-                        // This is where we will get our frame data
-                        // For now, we'll just log the frame timestamp and close it
-                        Log.d(TAG, "Frame received: ${imageProxy.imageInfo.timestamp}")
+                        // The image format is RGBA_8888, so we get a single plane
+                        val plane = imageProxy.planes[0]
+                        val buffer = plane.buffer
+                        val width = imageProxy.width
+                        val height = imageProxy.height
+
+                        // Call our native C++ function
+                        processFrame(buffer, width, height)
+
+                        // IMPORTANT: Close the imageProxy to release the frame
                         imageProxy.close()
                     }
                 }
+
 
             // Select back camera as a default
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
@@ -72,9 +86,10 @@ class MainActivity : AppCompatActivity() {
 
                 // Bind use cases to camera
                 cameraProvider.bindToLifecycle(
-                    this, cameraSelector, preview, imageAnalyzer)
+                    this, cameraSelector, preview, imageAnalyzer
+                )
 
-            } catch(exc: Exception) {
+            } catch (exc: Exception) {
                 Log.e(TAG, "Use case binding failed", exc)
             }
 
@@ -83,20 +98,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun allPermissionsGranted() = REQUIRED_PERMISSIONS.all {
         ContextCompat.checkSelfPermission(
-            baseContext, it) == PackageManager.PERMISSION_GRANTED
+            baseContext, it
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<String>, grantResults:
-        IntArray) {
+        requestCode: Int, permissions: Array<String>, grantResults: IntArray
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_CODE_PERMISSIONS) {
             if (allPermissionsGranted()) {
                 startCamera()
             } else {
-                Toast.makeText(this,
+                Toast.makeText(
+                    this,
                     "Permissions not granted by the user.",
-                    Toast.LENGTH_SHORT).show()
+                    Toast.LENGTH_SHORT
+                ).show()
                 finish()
             }
         }
@@ -107,12 +125,19 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor.shutdown()
     }
 
+    // THIS BLOCK IS UPDATED
     companion object {
         private const val TAG = "RealTimeEdgeDetection"
         private const val REQUEST_CODE_PERMISSIONS = 10
         private val REQUIRED_PERMISSIONS =
-            mutableListOf (
+            mutableListOf(
                 Manifest.permission.CAMERA
             ).toTypedArray()
+
+        // This loads the 'realtimeedgedetection' C++ library
+        init {
+            // Ensure the library name matches the one in your CMakeLists.txt
+            System.loadLibrary("realtimeedgedetection")
+        }
     }
 }

@@ -8,7 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.realtimeedgedetection" // Make sure this is your package name
+        applicationId = "com.example.realtimeedgedetection"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
@@ -18,10 +18,8 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
-
-                // THIS IS THE LINE MODIFIED WITH YOUR PATH
-                // We use forward slashes for compatibility.
                 arguments += "-DOpenCV_DIR=C:/Users/John Thomas/Downloads/opencv-4.12.0-android-sdk/OpenCV-android-sdk/sdk/native/jni"
+                arguments += "-DANDROID_STL=c++_shared"
             }
         }
     }

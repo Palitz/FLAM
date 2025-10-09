@@ -1,14 +1,14 @@
-package com.example.realtimeedgedetection // Make sure this matches your package name
+package com.example.realtimeedgedetection
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -20,14 +20,19 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var viewBinding: ActivityMainBinding
     private lateinit var cameraExecutor: ExecutorService
+    private lateinit var glSurfaceView: GLSurfaceView
+    private lateinit var myGLRenderer: MyGLRenderer
 
-    // CORRECT: Declare the native function as a member of the MainActivity class
-    external fun processFrame(buffer: java.nio.ByteBuffer, width: Int, height: Int)
+    // The updated native function declaration
+    external fun processFrame(buffer: java.nio.ByteBuffer, width: Int, height: Int): ByteArray
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         viewBinding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(viewBinding.root)
+
+        glSurfaceView = viewBinding.glSurfaceView
+        setupGLSurfaceView()
 
         // Request camera permissions
         if (allPermissionsGranted()) {
@@ -41,54 +46,49 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor = Executors.newSingleThreadExecutor()
     }
 
+    private fun setupGLSurfaceView() {
+        myGLRenderer = MyGLRenderer()
+        glSurfaceView.setEGLContextClientVersion(2) // Use OpenGL ES 2.0
+        glSurfaceView.setRenderer(myGLRenderer)
+        glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY // Only render when we have a new frame
+    }
+
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
         cameraProviderFuture.addListener({
-            // Used to bind the lifecycle of cameras to the lifecycle owner
-            val cameraProvider: ProcessCamera-Provider = cameraProviderFuture.get()
+            val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
 
-            // Preview
-            val preview = Preview.Builder()
-                .build()
-                .also {
-                    it.setSurfaceProvider(viewBinding.viewFinder.surfaceProvider)
-                }
-
-            // ImageAnalysis Use Case - THIS BLOCK IS UPDATED
+            // ImageAnalysis Use Case
             val imageAnalyzer = ImageAnalysis.Builder()
-                // Set the output image format to one that is easy to work with in C++
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                .setTargetResolution(android.util.Size(640, 480)) // Use a fixed, lower resolution
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST) // Non-blocking
                 .build()
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
-                        // The image format is RGBA_8888, so we get a single plane
                         val plane = imageProxy.planes[0]
                         val buffer = plane.buffer
                         val width = imageProxy.width
                         val height = imageProxy.height
 
-                        // Call our native C++ function
-                        processFrame(buffer, width, height)
+                        // Call native function and get processed frame back
+                        val processedData = processFrame(buffer, width, height)
 
-                        // IMPORTANT: Close the imageProxy to release the frame
+                        // Pass the processed data to our renderer
+                        myGLRenderer.updateFrame(processedData, width, height)
+                        glSurfaceView.requestRender() // Request a redraw
+
                         imageProxy.close()
                     }
                 }
 
-
-            // Select back camera as a default
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
             try {
-                // Unbind use cases before rebinding
                 cameraProvider.unbindAll()
-
-                // Bind use cases to camera
-                cameraProvider.bindToLifecycle(
-                    this, cameraSelector, preview, imageAnalyzer
-                )
-
+                // We don't bind a Preview use case anymore, only ImageAnalysis
+                cameraProvider.bindToLifecycle(this, cameraSelector, imageAnalyzer)
             } catch (exc: Exception) {
                 Log.e(TAG, "Use case binding failed", exc)
             }
@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    // --- The rest of the permission handling code remains the same ---
     private fun allPermissionsGranted() = REQUIRED_PERMISSIONS.all {
         ContextCompat.checkSelfPermission(
             baseContext, it
@@ -110,11 +111,7 @@ class MainActivity : AppCompatActivity() {
             if (allPermissionsGranted()) {
                 startCamera()
             } else {
-                Toast.makeText(
-                    this,
-                    "Permissions not granted by the user.",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Permissions not granted.", Toast.LENGTH_SHORT).show()
                 finish()
             }
         }
@@ -125,18 +122,11 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor.shutdown()
     }
 
-    // THIS BLOCK IS UPDATED
     companion object {
         private const val TAG = "RealTimeEdgeDetection"
         private const val REQUEST_CODE_PERMISSIONS = 10
-        private val REQUIRED_PERMISSIONS =
-            mutableListOf(
-                Manifest.permission.CAMERA
-            ).toTypedArray()
-
-        // This loads the 'realtimeedgedetection' C++ library
+        private val REQUIRED_PERMISSIONS = mutableListOf(Manifest.permission.CAMERA).toTypedArray()
         init {
-            // Ensure the library name matches the one in your CMakeLists.txt
             System.loadLibrary("realtimeedgedetection")
         }
     }

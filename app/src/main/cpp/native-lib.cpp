@@ -1,36 +1,43 @@
 #include <jni.h>
 #include <android/log.h>
-#include <cstdint> // Required for uint8_t
+#include <cstdint>
 
-// Define a logging tag for Logcat filtering
+// Include the main OpenCV header
+#include <opencv2/opencv.hpp>
+
 #define TAG "NativeLib"
 
 extern "C" JNIEXPORT void JNICALL
-// This function name MUST match your package name and class name.
-// Dots are replaced with underscores.
-// com.example.realtimeedgedetection -> com_example_realtimeedgedetection
 Java_com_example_realtimeedgedetection_MainActivity_processFrame(
         JNIEnv* env,
         jobject /* this */,
-        jobject buffer, // This is the java.nio.ByteBuffer
+        jobject buffer,
         jint width,
         jint height) {
 
-    // Get a direct pointer to the raw pixel data from the ByteBuffer.
-    // The data is sent from CameraX as an RGBA_8888 frame.
     auto pixels = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
-
-    // Check if we successfully got the pointer.
     if (pixels == nullptr) {
-        // Log an error if we failed.
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to get buffer address.");
         return;
     }
 
-    // This is the verification step.
-    // We log the dimensions of the frame we received in C++ to confirm the JNI bridge is working.
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Frame received in C++. Dimensions: %dx%d", width, height);
+    // 1. WRAP THE INCOMING DATA IN AN OPENCV Mat
+    // Create an OpenCV Mat header that points directly to the pixel data.
+    cv::Mat rgbaMat(height, width, CV_8UC4, pixels);
 
-    // In the next step, we will wrap these 'pixels' with an OpenCV Mat
-    // and perform image processing right here.
+    // Create a Mat for the grayscale image
+    cv::Mat grayMat;
+
+    // 2. PERFORM IMAGE PROCESSING (EDGE DETECTION)
+    // Convert the RGBA image to grayscale for the Canny algorithm.
+    cv::cvtColor(rgbaMat, grayMat, cv::COLOR_RGBA2GRAY);
+
+    // Apply Canny Edge Detection.
+    cv::Canny(grayMat, grayMat, 80, 100);
+
+    // 3. CONVERT THE RESULT BACK TO RGBA
+    // Convert the single-channel Canny output back to a 4-channel RGBA image
+    // so it can be displayed. We write the result directly back into the original rgbaMat.
+    cv::cvtColor(grayMat, rgbaMat, cv::COLOR_GRAY2RGBA);
+
 }

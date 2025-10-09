@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.flam"
+    namespace = "com.example.realtimeedgedetection" // Make sure this is your package name
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.flam"
+        applicationId = "com.example.realtimeedgedetection" // Make sure this is your package name
         minSdk = 24
         targetSdk = 34
         versionCode = 1
@@ -18,6 +18,10 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
+
+                // THIS IS THE LINE MODIFIED WITH YOUR PATH
+                // We use forward slashes for compatibility.
+                arguments += "-DOpenCV_DIR=C:/Users/John Thomas/Downloads/opencv-4.12.0-android-sdk/OpenCV-android-sdk/sdk/native/jni"
             }
         }
     }
@@ -47,13 +51,9 @@ android {
     buildFeatures {
         viewBinding = true
     }
-    buildFeatures {
-        viewBinding = true
-    }
 }
 
 dependencies {
-
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
